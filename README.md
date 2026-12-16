@@ -127,7 +127,7 @@ Requests from Edge Functions without an `Origin` header are unaffected by the br
 Configure a local client and generate its credential without printing it:
 
 ```bash
-npm run configure:local-api -- life gpt-6-sol,gpt-5.6-terra,gpt-6-luna 8788
+npm run configure:local-api -- life gpt-6.2-sol,gpt-6.3-astra,gpt-5.6-terra,gpt-6-luna 8788
 ```
 
 The main process then serves the same Gemini-shaped model and generation paths
@@ -289,9 +289,9 @@ The result is an intersection. For example, a user may have admin access with
 - `restricted`: hidden unless explicitly listed in `allowed_router_models`
 - `admin`: visible only when `allowed_router_models` contains `*`
 
-The default visible models are currently `gpt-6-sol`, `gpt-5.6-terra`, and
+The default visible models are currently `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-5.6-terra`, and
 `gpt-6-luna`. Codex calls pin `model_reasoning_effort` per registry entry,
-independent of the host user's global Codex configuration. Sol uses `medium`,
+independent of the host user's global Codex configuration. Sol uses `medium`, Astra uses `high`,
 Terra uses `high`, and Luna uses `max`.
 
 `profiles.allowed_router_models` is now an override list, not the full model
@@ -316,7 +316,7 @@ Block a default-visible model for one user with:
 
 ```sql
 update public.profiles
-set blocked_router_models = array['gpt-6-sol']::text[]
+set blocked_router_models = array['gpt-6.2-sol']::text[]
 where id = '<user-id>';
 ```
 

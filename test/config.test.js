@@ -6,15 +6,20 @@ test('model registry configures per-model reasoning effort', async () => {
   const registry = await loadModelRegistry({ modelRegistryPath: './config/models.json' });
 
   assert.equal(registry['gpt-6-luna'].reasoningEffort, 'max');
-  assert.equal(registry['gpt-6-sol'].reasoningEffort, 'high');
+  assert.equal(registry['gpt-6.2-sol'].reasoningEffort, 'high');
   assert.equal(registry['gpt-5.6-terra'].reasoningEffort, 'high');
   assert.equal(registry['gpt-6-luna'].cliModel, 'gpt-6-luna');
-  assert.equal(registry['gpt-6-sol'].cliModel, 'gpt-6-sol');
+  assert.equal(registry['gpt-6.2-sol'].cliModel, 'gpt-6.2-sol');
+  assert.equal(registry['gpt-6.1-sol'], undefined);
+  assert.equal(registry['gpt-6.3-astra'].cliModel, 'gpt-6.3-astra');
+  assert.equal(registry['gpt-6.3-astra'].billing.input, 8);
+  assert.equal(registry['gpt-6.3-astra'].billing.output, 40);
+  assert.equal(registry['gpt-6-sol'], undefined);
   assert.equal(registry['gpt-5.6-sol'], undefined);
   assert.equal(registry['gpt-5.6-luna'], undefined);
-  assert.deepEqual(registry['gpt-6-sol'].billing, {
+  assert.deepEqual(registry['gpt-6.2-sol'].billing, {
     unit: 'credits_per_1m_tokens', input: 2, output: 10,
-    cacheReadInputMultiplier: 0.1, cacheWriteInputMultiplier: 1.25,
+    cacheReadInputMultiplier: 0.05, cacheWriteInputMultiplier: 1.25,
     costMultiplier: 2, estimatedUsage: true
   });
   assert.deepEqual(registry['gpt-6-luna'].billing, {
@@ -72,7 +77,7 @@ test('local API config parses an explicit model allowlist', () => {
   const config = loadLocalApiConfig({
     ROUTER_LOCAL_API_ENABLED: 'true',
     ROUTER_LOCAL_API_TOKEN: 'a'.repeat(32),
-    ROUTER_LOCAL_ALLOWED_MODELS: 'gpt-6-sol, gpt-6-luna'
+    ROUTER_LOCAL_ALLOWED_MODELS: 'gpt-6.2-sol, gpt-6-luna'
   });
-  assert.deepEqual(config.allowedModels, ['gpt-6-sol', 'gpt-6-luna']);
+  assert.deepEqual(config.allowedModels, ['gpt-6.2-sol', 'gpt-6-luna']);
 });

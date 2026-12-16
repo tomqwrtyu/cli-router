@@ -43,9 +43,9 @@
       "estimatedUsage": true
     }
   },
-  "gpt-6-sol": {
+  "gpt-6.2-sol": {
     "provider": "codex",
-    "cliModel": "gpt-6-sol",
+    "cliModel": "gpt-6.2-sol",
     "reasoningEffort": "high",
     "contextWindow": 1050000,
     "inputCharLimit": 524288,
@@ -61,7 +61,31 @@
       "unit": "credits_per_1m_tokens",
       "input": 2.0,
       "output": 10.0,
-      "cacheReadInputMultiplier": 0.1,
+      "cacheReadInputMultiplier": 0.05,
+      "cacheWriteInputMultiplier": 1.25,
+      "costMultiplier": 2.0,
+      "estimatedUsage": true
+    }
+  },
+  "gpt-6.3-astra": {
+    "provider": "codex",
+    "cliModel": "gpt-6.3-astra",
+    "reasoningEffort": "high",
+    "contextWindow": 1050000,
+    "inputCharLimit": 524288,
+    "inputTokenLimit": 786432,
+    "outputTokenLimit": 128000,
+    "autoCompactTokenLimit": 800000,
+    "enabled": true,
+    "supportsImages": true,
+    "access": {
+      "visibility": "default"
+    },
+    "billing": {
+      "unit": "credits_per_1m_tokens",
+      "input": 8.0,
+      "output": 40.0,
+      "cacheReadInputMultiplier": 0.05,
       "cacheWriteInputMultiplier": 1.25,
       "costMultiplier": 2.0,
       "estimatedUsage": true

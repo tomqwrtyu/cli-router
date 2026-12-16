@@ -56,7 +56,7 @@ Visibility comes from `config/models.json`:
 - `restricted`: hidden unless explicitly listed in `profiles.allowed_router_models`
 - `admin`: visible only when `profiles.allowed_router_models` contains `*`
 
-The default visible models are currently `gpt-6-sol`, `gpt-5.6-terra`, and
+The default visible models are currently `gpt-6.2-sol`, `gpt-6.3-astra`, `gpt-5.6-terra`, and
 `gpt-6-luna`.
 
 `allowed_router_models` and `blocked_router_models` values are router model IDs
