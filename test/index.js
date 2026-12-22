@@ -10,6 +10,7 @@ import './claude-search.test.js';
 import './cors.test.js';
 import './config.test.js';
 import './gemini.test.js';
+import './pdf.test.js';
 import './http.test.js';
 import './jobs.test.js';
 import './maintenance.test.js';

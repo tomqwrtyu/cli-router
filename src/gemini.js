@@ -4,6 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { HttpError } from './errors.js';
 import { materializePart } from './attachments.js';
+import { createPdfBudget } from './pdf.js';
 
 function normalizePartKeys(part) {
   return {
@@ -186,7 +187,7 @@ function applyImageTokenCap(tokenCount, config) {
   return tokenCount;
 }
 
-export async function normalizeGeminiRequest(body, config, modelEntry) {
+export async function normalizeGeminiRequest(body, config, modelEntry, { signal } = {}) {
   if (!body || typeof body !== 'object') {
     throw new HttpError(400, 'INVALID_ARGUMENT', 'Request body must be a JSON object');
   }
@@ -224,6 +225,12 @@ export async function normalizeGeminiRequest(body, config, modelEntry) {
   const contextBlocks = [];
   const imagePaths = [];
   const images = [];
+  const pdfBudget = createPdfBudget(config.attachments?.pdf);
+  const addImage = ({ path, mimeType, name, byteLength, dimensions, base64Data }) => {
+    imagePaths.push(path);
+    images.push({ path, mimeType, name, byteLength, dimensions, base64Data });
+    return images.length;
+  };
   let inputChars = 0;
   let inputBytes = 0;
   const checkTextBudget = (text) => {
@@ -263,19 +270,25 @@ export async function normalizeGeminiRequest(body, config, modelEntry) {
             config,
             runDir,
             modelEntry,
-            attachmentBudget
+            attachmentBudget,
+            pdfBudget,
+            signal
           });
           if (materialized.kind === 'image') {
-            imagePaths.push(materialized.path);
-            images.push({
-              path: materialized.path,
-              mimeType: materialized.mimeType,
-              name: materialized.name,
-              byteLength: materialized.byteLength,
-              dimensions: materialized.dimensions,
-              base64Data: materialized.base64Data
-            });
+            addImage(materialized);
             appendRoleBlock(`[Attached image: ${materialized.name} (${materialized.mimeType})]`);
+          } else if (materialized.kind === 'pdf') {
+            const { name, pages, textPages } = materialized;
+            const pageBlocks = pages.map((page, index) => {
+              const text = (index === pages.length - 1 ? textPages.slice(index).join('\n') : textPages[index])?.trim();
+              return `[Page ${index + 1}; attached image #${addImage(page)}]\n${text || '(No extracted text; use the page image.)'}`;
+            });
+            appendRoleBlock([
+              `<attachment name="${name}" mime_type="application/pdf" pages="${pages.length}" truncated="false">`,
+              'Use the rendered page images as the primary source. Extracted text is supplemental.',
+              ...pageBlocks,
+              '</attachment>'
+            ].join('\n\n'));
           } else if (materialized.kind === 'text') {
             appendRoleBlock(materialized.textBlock);
           }

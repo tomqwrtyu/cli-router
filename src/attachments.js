@@ -1,8 +1,8 @@
 import fs from 'node:fs/promises';
 import crypto from 'node:crypto';
 import path from 'node:path';
-import pdfParse from 'pdf-parse';
 import { HttpError } from './errors.js';
+import { renderPdf } from './pdf.js';
 
 const EXTENSIONS = {
   'image/png': '.png',
@@ -59,8 +59,8 @@ function assertAllowedUri(uri, config) {
 }
 
 function maxBytesForMime(mimeType, config) {
-  if (config.attachments.allowedImageMime.includes(mimeType)) return config.attachments.maxImageBytes;
   if (mimeType === 'application/pdf') return config.attachments.maxPdfBytes;
+  if (config.attachments.allowedImageMime.includes(mimeType)) return config.attachments.maxImageBytes;
   if (config.attachments.allowedDocMime.includes(mimeType)) return config.attachments.maxDocBytes;
   throw new HttpError(415, 'INVALID_ARGUMENT', 'Unsupported attachment MIME type', {
     reason: 'unsupported_attachment_type',
@@ -250,19 +250,7 @@ function assertMagicBytes(mimeType, buffer) {
   }
 }
 
-async function textFromBuffer(mimeType, buffer) {
-  if (mimeType === 'application/pdf') {
-    let parsed;
-    try {
-      parsed = await pdfParse(buffer);
-    } catch (error) {
-      throw new HttpError(422, 'INVALID_ARGUMENT', `PDF text extraction failed: ${error.message}`, {
-        reason: 'pdf_extract_failed'
-      });
-    }
-    return parsed.text || '';
-  }
-
+function textFromBuffer(mimeType, buffer) {
   const decoded = buffer.toString('utf8');
   if (mimeType === 'application/json') {
     try {
@@ -276,19 +264,38 @@ async function textFromBuffer(mimeType, buffer) {
   return decoded;
 }
 
-export async function materializePart(part, { config, runDir, modelEntry, attachmentBudget }) {
+async function materializeImage(runDir, name, mimeType, buffer, dimensions = imageDimensions(mimeType, buffer)) {
+  return {
+    kind: 'image',
+    path: await writeAttachment(runDir, name, mimeType, buffer),
+    mimeType,
+    name,
+    byteLength: buffer.length,
+    dimensions,
+    base64Data: buffer.toString('base64')
+  };
+}
+
+export async function materializePart(part, { config, runDir, modelEntry, attachmentBudget, pdfBudget, signal }) {
   const data = part.inlineData || part.fileData;
   const mimeType = mimeFromData(data);
   if (!mimeType) {
     throw new HttpError(400, 'INVALID_ARGUMENT', 'Attachment MIME type is required');
   }
 
-  const isImage = config.attachments.allowedImageMime.includes(mimeType);
+  const isPdf = mimeType === 'application/pdf';
+  const isImage = !isPdf && config.attachments.allowedImageMime.includes(mimeType);
   const isDoc = config.attachments.allowedDocMime.includes(mimeType);
   if (!isImage && !isDoc) {
     throw new HttpError(415, 'INVALID_ARGUMENT', 'Unsupported attachment MIME type', {
       reason: 'unsupported_attachment_type',
       mimeType
+    });
+  }
+  if ((isImage || isPdf) && !modelEntry.supportsImages) {
+    throw new HttpError(400, 'INVALID_ARGUMENT', isPdf ? 'PDF reading requires a model with image support.' : 'Selected model does not support image attachments through this router', {
+      reason: 'model_does_not_support_images',
+      provider: modelEntry.provider
     });
   }
 
@@ -308,25 +315,29 @@ export async function materializePart(part, { config, runDir, modelEntry, attach
   if (attachmentBudget) attachmentBudget.remaining -= buffer.length;
 
   if (isImage) {
-    if (!modelEntry.supportsImages) {
-      throw new HttpError(400, 'INVALID_ARGUMENT', 'Selected model does not support image attachments through this router', {
-        reason: 'model_does_not_support_images',
-        provider: modelEntry.provider
-      });
-    }
-    const filePath = await writeAttachment(runDir, name, mimeType, buffer);
-    return {
-      kind: 'image',
-      path: filePath,
-      mimeType,
-      name,
-      byteLength: buffer.length,
-      dimensions: imageDimensions(mimeType, buffer),
-      base64Data: buffer.toString('base64')
-    };
+    return materializeImage(runDir, name, mimeType, buffer);
   }
 
-  const text = await textFromBuffer(mimeType, buffer);
+  if (isPdf) {
+    const pages = [];
+    const { text } = await renderPdf(buffer, {
+      runDir, budget: pdfBudget, signal, maxPageBytes: config.attachments.maxImageBytes,
+      onPage: async (page, png) => {
+        assertMagicBytes('image/png', png);
+        const dimensions = imageDimensions('image/png', png);
+        if (!dimensions?.width || !dimensions.height || Math.max(dimensions.width, dimensions.height) > pdfBudget.config.maxEdge) {
+          throw new HttpError(422, 'INVALID_ARGUMENT', 'The PDF renderer did not produce a valid page image', {
+            reason: 'pdf_render_failed'
+          });
+        }
+        pages.push(await materializeImage(runDir, `${name}-page-${page}`, 'image/png', png, dimensions));
+      }
+    });
+    const textPages = text.split('\f');
+    return { kind: 'pdf', name, pages, textPages };
+  }
+
+  const text = textFromBuffer(mimeType, buffer);
   const textBlock = [
     `<attachment name="${name}" mime_type="${mimeType}" truncated="false">`,
     text,

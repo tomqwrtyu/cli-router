@@ -31,38 +31,19 @@ const attachmentConfig = (tmpDir) => ({
 
 const inlineDocument = (mimeType, text) => ({ inlineData: { mimeType, data: Buffer.from(text).toString('base64') } });
 
-function syntheticPdf(text) {
-  const drawing = `BT /F1 12 Tf 10 100 Td (${text}) Tj ET`;
-  const objects = [
-    '<< /Type /Catalog /Pages 2 0 R >>',
-    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
-    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
-    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
-    `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`
-  ];
-  let pdf = '%PDF-1.4\n';
-  const offsets = objects.map((object, index) => {
-    const offset = pdf.length;
-    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
-    return offset;
-  });
-  return pdf + `xref\n0 6\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
-}
-
-test('long TXT, JSON, and PDF attachments keep text past the old document cutoff', async () => {
+test('long TXT and JSON attachments keep text past the old document cutoff', async () => {
   const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'router-full-documents-'));
   try {
     const documents = [
       inlineDocument('text/plain', '測'.repeat(60_000) + 'TAIL_TXT'),
-      inlineDocument('application/json', JSON.stringify({ value: 'x'.repeat(60_000) + 'TAIL_JSON' })),
-      inlineDocument('application/pdf', syntheticPdf('x'.repeat(60_000) + 'TAIL_PDF'))
+      inlineDocument('application/json', JSON.stringify({ value: 'x'.repeat(60_000) + 'TAIL_JSON' }))
     ];
     const config = { ...attachmentConfig(tmpDir), ...usageConfig };
     const model = { cliModel: 'test-model', inputCharLimit: 200_000, inputTokenLimit: 200_000 };
     const normalized = await normalizeGeminiRequest({ contents: [{ parts: documents }] }, config, model);
-    assert.ok(assertPromptWithinModelLimits(normalized, model, config).inputChars >= 180_000);
-    for (const tail of ['TAIL_TXT', 'TAIL_JSON', 'TAIL_PDF']) assert.ok(normalized.prompt.includes(tail), `missing ${tail}`);
-    assert.equal((normalized.prompt.match(/truncated="false"/g) || []).length, 3);
+    assert.ok(assertPromptWithinModelLimits(normalized, model, config).inputChars >= 120_000);
+    for (const tail of ['TAIL_TXT', 'TAIL_JSON']) assert.ok(normalized.prompt.includes(tail), `missing ${tail}`);
+    assert.equal((normalized.prompt.match(/truncated="false"/g) || []).length, 2);
     assert.doesNotMatch(normalized.prompt, /truncated="true"/);
   } finally {
     await rm(tmpDir, { recursive: true, force: true });

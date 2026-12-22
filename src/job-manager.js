@@ -384,7 +384,7 @@ export class JobManager {
         });
       }
       const requestBody = JSON.parse(claimed.bodyJson);
-      normalized = await normalizeGeminiRequest(requestBody, this.config, modelEntry);
+      normalized = await normalizeGeminiRequest(requestBody, this.config, modelEntry, { signal: job.controller.signal });
       job.webSearchEnabled = job.lane === 'summary' ? false : claimed.webSearchEnabled !== false;
       normalized.webSearchEnabled = job.webSearchEnabled;
       assertPromptWithinModelLimits(normalized, modelEntry, this.config);

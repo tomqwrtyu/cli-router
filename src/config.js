@@ -1,6 +1,7 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import dotenv from 'dotenv';
+import { DEFAULT_PDF_RENDER } from './pdf.js';
 
 dotenv.config();
 
@@ -25,6 +26,12 @@ function positiveIntEnv(name, fallback) {
   if (value < 1) {
     throw new Error(`${name} must be a positive integer`);
   }
+  return value;
+}
+
+function boundedIntEnv(name, fallback, max) {
+  const value = positiveIntEnv(name, fallback);
+  if (value > max) throw new Error(`${name} must not exceed ${max}`);
   return value;
 }
 
@@ -311,6 +318,13 @@ export function loadConfig() {
       maxImageBytes: intEnv('MAX_IMAGE_BYTES', 15 * 1024 * 1024),
       maxDocBytes: intEnv('MAX_DOC_BYTES', 10 * 1024 * 1024),
       maxPdfBytes: intEnv('MAX_PDF_BYTES', 10 * 1024 * 1024),
+      pdf: {
+        maxPages: boundedIntEnv('MAX_PDF_PAGES', DEFAULT_PDF_RENDER.maxPages, 24),
+        maxEdge: boundedIntEnv('PDF_MAX_PAGE_EDGE', DEFAULT_PDF_RENDER.maxEdge, 3072),
+        maxImageBytes: boundedIntEnv('MAX_PDF_RENDER_BYTES', DEFAULT_PDF_RENDER.maxImageBytes, 32 * 1024 * 1024),
+        timeoutMs: boundedIntEnv('PDF_RENDER_TIMEOUT_MS', DEFAULT_PDF_RENDER.timeoutMs, 60_000),
+        popplerRoot: path.resolve(process.env.PDF_POPPLER_ROOT || DEFAULT_PDF_RENDER.popplerRoot)
+      },
       allowedImageMime: listEnv('ALLOWED_IMAGE_MIME', ['image/png', 'image/jpeg', 'image/webp']),
       allowedDocMime: listEnv('ALLOWED_DOC_MIME', ['application/json', 'text/plain', 'application/pdf'])
     }

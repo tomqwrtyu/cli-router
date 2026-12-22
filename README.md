@@ -227,9 +227,11 @@ Unsupported in v1:
 - `toolConfig`
 - `cachedContent`
 - audio/video
-- native PDF understanding
+- passing raw PDF documents directly to a provider CLI
 
-PDF files are converted to extracted text before being included in the prompt. Scanned PDFs without text will not work unless OCR is added later.
+The router renders PDF pages into images before invoking the CLI. This also
+works for scanned pages without a text layer when the selected model accepts
+image input.
 
 ## Model Registry
 
@@ -338,12 +340,23 @@ Default limits:
 - JSON/TXT/PDF: 10 MiB
 - Estimated image prompt cost: Gemini-style tile estimate. Images where both dimensions are <=384px count as 258 tokens. Larger images use 768x768 tiles at 258 tokens per tile. `IMAGE_PROMPT_MAX_TOKENS=0` means no cap.
 
-Documents contribute the complete decoded text (TXT/JSON) or extracted text (PDF)
-to the model input. The router rejects requests that exceed the combined model
-input budget with `context_length_exceeded` (HTTP 413 on direct routes), rather
-than cutting document text. `MAX_DOC_TEXT_CHARS` is no longer used.
+TXT and JSON contribute their full decoded text. PDFs contribute a PNG for every
+page, plus any available extracted text. Images are the primary source for
+scanned text, figures, tables, and layout. Codex receives the PNG paths via
+`codex exec --image`; Claude receives image blocks via `claude -p` stream JSON.
 
-Codex supports images through `codex exec --image`. Claude image support is disabled in the default registry because the installed `claude -p` help does not expose a local image attachment flag.
+On Ubuntu, install `poppler-utils`, `poppler-data`, `bubblewrap`, and `util-linux`
+on the Router host. The renderer runs in a networkless sandbox, without Router
+credentials, and reads only the staged PDF and system libraries/fonts. The
+default request-wide limits are 12 PDF pages, a 1,536-pixel longest edge per
+page, 16 MiB of rendered PNGs, and 30 seconds for PDF preparation. Configure
+these with `MAX_PDF_PAGES`, `PDF_MAX_PAGE_EDGE`, `MAX_PDF_RENDER_BYTES`, and
+`PDF_RENDER_TIMEOUT_MS` respectively. This is separate from uploaded file sizes.
+
+The router rejects a PDF if it cannot render all pages within the limits, or if
+the resulting images and text do not fit with the rest of the model input. It
+does not fall back to text-only or send just the first pages. Split long PDFs and
+send the pieces in separate requests. `MAX_DOC_TEXT_CHARS` is no longer used.
 
 Router `usageMetadata` is estimated from the materialized prompt, not the raw
 request JSON. Inline image base64 is not counted as text; images are estimated
