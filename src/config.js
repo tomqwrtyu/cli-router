@@ -311,7 +311,6 @@ export function loadConfig() {
       maxImageBytes: intEnv('MAX_IMAGE_BYTES', 15 * 1024 * 1024),
       maxDocBytes: intEnv('MAX_DOC_BYTES', 10 * 1024 * 1024),
       maxPdfBytes: intEnv('MAX_PDF_BYTES', 10 * 1024 * 1024),
-      maxDocTextChars: intEnv('MAX_DOC_TEXT_CHARS', 50_000),
       allowedImageMime: listEnv('ALLOWED_IMAGE_MIME', ['image/png', 'image/jpeg', 'image/webp']),
       allowedDocMime: listEnv('ALLOWED_DOC_MIME', ['application/json', 'text/plain', 'application/pdf'])
     }

@@ -108,7 +108,6 @@ const env = [
   'MAX_IMAGE_BYTES=15728640',
   'MAX_DOC_BYTES=10485760',
   'MAX_PDF_BYTES=10485760',
-  'MAX_DOC_TEXT_CHARS=50000',
   '',
   'ALLOWED_IMAGE_MIME=image/png,image/jpeg,image/webp',
   'ALLOWED_DOC_MIME=application/json,text/plain,application/pdf',

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { chmod, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
@@ -12,6 +13,44 @@ const requestId = '11111111-1111-4111-8111-111111111111';
 const userId = '22222222-2222-4222-8222-222222222222';
 const bodyJson = JSON.stringify({ contents: [{ role: 'user', parts: [{ text: 'hello' }] }] });
 const payloadHash = 'a6f67704cb62ae84ad34a3c89f7963f86d5db271519398efc3a4f3014ee34cca';
+
+test('a background job over the document context limit reports the reason without launching a model', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'router-doc-job-'));
+  const data = Buffer.from('x'.repeat(60_000)).toString('base64');
+  const bodyJson = JSON.stringify({ contents: [{ parts: [{ inlineData: { mimeType: 'text/plain', data } }] }] });
+  const payloadHash = createHash('sha256').update(bodyJson).digest('hex');
+  let finish;
+  const terminal = new Promise((resolve) => { finish = resolve; });
+  const model = 'gpt-test';
+  const projectId = 'project-one';
+  const action = 'chat';
+  const manager = new JobManager({
+    config: {
+      tmpDir, providers: { codex: true },
+      attachments: { allowedDocMime: ['text/plain'], allowedImageMime: [], maxDocBytes: 100_000 },
+      backgroundJobs: { projectId, maxActivePerUser: 1, launchesPerMinute: 6, terminalRetentionMs: 60_000, outbox: { retryIntervalMs: 60_000 } }
+    },
+    registry: { [model]: { provider: 'codex', cliModel: model, inputCharLimit: 55_000 } },
+    streamTokens: { issue: async () => 'token' },
+    claimClient: { claim: async () => ({ requestId, userId, action, model, bodyJson }) },
+    callbackClient: { deliver: async (event) => finish(event) },
+    outbox: { close() {} }
+  });
+  try {
+    await manager.launch({ projectId, requestId, userId, action, model, payloadHash }, {
+      project_id: projectId, request_id: requestId, user_id: userId, action, model, payload_hash: payloadHash
+    });
+    const event = await terminal;
+    assert.equal(event.error.code, 413);
+    assert.equal(event.error.reason, 'context_length_exceeded');
+    assert.equal(event.startedAt, null);
+    assert.equal(event.usageMetadata, null);
+    assert.deepEqual(await readdir(tmpDir), []);
+  } finally {
+    manager.close();
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});
 
 test('rolling limiter permits six launches and rejects the seventh for one minute', () => {
   let current = 1_000_000;

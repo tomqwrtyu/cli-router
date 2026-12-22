@@ -27,6 +27,19 @@ export function estimateTextTokens(text) {
   return Math.ceil(Buffer.byteLength(text, 'utf8') / 2);
 }
 
+function assertInputWithinLimits(inputChars, estimatedInputTokens, modelEntry) {
+  if (inputChars > modelEntry.inputCharLimit || estimatedInputTokens > modelEntry.inputTokenLimit) {
+    throw new HttpError(413, 'INVALID_ARGUMENT', 'Input exceeds the model context limit. Shorten the conversation or split/remove attachments.', {
+      reason: 'context_length_exceeded',
+      inputChars,
+      inputCharLimit: modelEntry.inputCharLimit,
+      estimatedInputTokens,
+      inputTokenLimit: modelEntry.inputTokenLimit,
+      model: modelEntry.cliModel
+    });
+  }
+}
+
 export function assertPromptWithinModelLimits(normalized, modelEntry, config) {
   const inputText = [normalized.systemInstruction, normalized.prompt]
     .filter(Boolean)
@@ -37,17 +50,7 @@ export function assertPromptWithinModelLimits(normalized, modelEntry, config) {
     .reduce((total, tokens) => total + tokens, 0);
   const estimatedInputTokens = estimateTextTokens(inputText) + imageTokens;
 
-  if (inputChars > modelEntry.inputCharLimit || estimatedInputTokens > modelEntry.inputTokenLimit) {
-    throw new HttpError(413, 'INVALID_ARGUMENT', 'Input exceeds the model context limit', {
-      reason: 'context_length_exceeded',
-      inputChars,
-      inputCharLimit: modelEntry.inputCharLimit,
-      estimatedInputTokens,
-      inputTokenLimit: modelEntry.inputTokenLimit,
-      model: modelEntry.cliModel
-    });
-  }
-
+  assertInputWithinLimits(inputChars, estimatedInputTokens, modelEntry);
   normalized.inputEstimate = { inputChars, estimatedInputTokens, imageTokens };
   return normalized.inputEstimate;
 }
@@ -221,8 +224,18 @@ export async function normalizeGeminiRequest(body, config, modelEntry) {
   const contextBlocks = [];
   const imagePaths = [];
   const images = [];
+  let inputChars = 0;
+  let inputBytes = 0;
+  const checkTextBudget = (text) => {
+    inputChars += text.length;
+    inputBytes += Buffer.byteLength(text, 'utf8');
+    assertInputWithinLimits(inputChars, Math.ceil(inputBytes / 2), modelEntry);
+  };
 
   try {
+    // Enforce the text-only lower bound while assembling the prompt. The final
+    // preflight adds image tokens before any provider can be started.
+    checkTextBudget(systemInstruction);
     if (systemInstructionPath) {
       await fs.writeFile(systemInstructionPath, systemInstruction, { mode: 0o600 });
     }
@@ -232,10 +245,17 @@ export async function normalizeGeminiRequest(body, config, modelEntry) {
       if (parts.length === 0) continue;
 
       const roleBlocks = [];
+      const appendRoleBlock = (text) => {
+        const prefix = roleBlocks.length ? '\n\n'
+          : `${contextBlocks.length ? '\n\n---\n\n' : systemInstruction ? '\n' : ''}${role}:\n`;
+        checkTextBudget(prefix);
+        checkTextBudget(text);
+        roleBlocks.push(text);
+      };
       for (const part of parts) {
         const normalized = normalizePartKeys(part);
         if (typeof normalized.text === 'string') {
-          roleBlocks.push(normalized.text);
+          appendRoleBlock(normalized.text);
           continue;
         }
         if (normalized.inlineData || normalized.fileData) {
@@ -255,9 +275,9 @@ export async function normalizeGeminiRequest(body, config, modelEntry) {
               dimensions: materialized.dimensions,
               base64Data: materialized.base64Data
             });
-            roleBlocks.push(`[Attached image: ${materialized.name} (${materialized.mimeType})]`);
+            appendRoleBlock(`[Attached image: ${materialized.name} (${materialized.mimeType})]`);
           } else if (materialized.kind === 'text') {
-            roleBlocks.push(materialized.textBlock);
+            appendRoleBlock(materialized.textBlock);
           }
           continue;
         }

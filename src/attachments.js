@@ -250,12 +250,7 @@ function assertMagicBytes(mimeType, buffer) {
   }
 }
 
-function truncateText(text, maxChars) {
-  if (text.length <= maxChars) return { text, truncated: false };
-  return { text: text.slice(0, maxChars), truncated: true };
-}
-
-async function textFromBuffer(mimeType, buffer, config) {
+async function textFromBuffer(mimeType, buffer) {
   if (mimeType === 'application/pdf') {
     let parsed;
     try {
@@ -265,7 +260,7 @@ async function textFromBuffer(mimeType, buffer, config) {
         reason: 'pdf_extract_failed'
       });
     }
-    return truncateText(parsed.text || '', config.attachments.maxDocTextChars);
+    return parsed.text || '';
   }
 
   const decoded = buffer.toString('utf8');
@@ -278,7 +273,7 @@ async function textFromBuffer(mimeType, buffer, config) {
       });
     }
   }
-  return truncateText(decoded, config.attachments.maxDocTextChars);
+  return decoded;
 }
 
 export async function materializePart(part, { config, runDir, modelEntry, attachmentBudget }) {
@@ -331,10 +326,10 @@ export async function materializePart(part, { config, runDir, modelEntry, attach
     };
   }
 
-  const extracted = await textFromBuffer(mimeType, buffer, config);
+  const text = await textFromBuffer(mimeType, buffer);
   const textBlock = [
-    `<attachment name="${name}" mime_type="${mimeType}" truncated="${extracted.truncated ? 'true' : 'false'}">`,
-    extracted.text,
+    `<attachment name="${name}" mime_type="${mimeType}" truncated="false">`,
+    text,
     '</attachment>'
   ].join('\n');
   return { kind: 'text', mimeType, name, textBlock };

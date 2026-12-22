@@ -336,8 +336,12 @@ Default limits:
 
 - Images: 15 MiB
 - JSON/TXT/PDF: 10 MiB
-- Injected document text: 50,000 chars
 - Estimated image prompt cost: Gemini-style tile estimate. Images where both dimensions are <=384px count as 258 tokens. Larger images use 768x768 tiles at 258 tokens per tile. `IMAGE_PROMPT_MAX_TOKENS=0` means no cap.
+
+Documents contribute the complete decoded text (TXT/JSON) or extracted text (PDF)
+to the model input. The router rejects requests that exceed the combined model
+input budget with `context_length_exceeded` (HTTP 413 on direct routes), rather
+than cutting document text. `MAX_DOC_TEXT_CHARS` is no longer used.
 
 Codex supports images through `codex exec --image`. Claude image support is disabled in the default registry because the installed `claude -p` help does not expose a local image attachment flag.
 

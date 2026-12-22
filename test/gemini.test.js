@@ -24,9 +24,77 @@ const attachmentConfig = (tmpDir) => ({
     maxImageBytes: 15 * 1024 * 1024,
     maxDocBytes: 10 * 1024 * 1024,
     maxPdfBytes: 10 * 1024 * 1024,
-    maxDocTextChars: 50_000,
     allowedImageMime: ['image/png', 'image/jpeg', 'image/webp'],
     allowedDocMime: ['application/json', 'text/plain', 'application/pdf']
+  }
+});
+
+const inlineDocument = (mimeType, text) => ({ inlineData: { mimeType, data: Buffer.from(text).toString('base64') } });
+
+function syntheticPdf(text) {
+  const drawing = `BT /F1 12 Tf 10 100 Td (${text}) Tj ET`;
+  const objects = [
+    '<< /Type /Catalog /Pages 2 0 R >>',
+    '<< /Type /Pages /Kids [3 0 R] /Count 1 >>',
+    '<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>',
+    '<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>',
+    `<< /Length ${drawing.length} >>\nstream\n${drawing}\nendstream`
+  ];
+  let pdf = '%PDF-1.4\n';
+  const offsets = objects.map((object, index) => {
+    const offset = pdf.length;
+    pdf += `${index + 1} 0 obj\n${object}\nendobj\n`;
+    return offset;
+  });
+  return pdf + `xref\n0 6\n0000000000 65535 f \n${offsets.map((n) => `${String(n).padStart(10, '0')} 00000 n \n`).join('')}trailer\n<< /Size 6 /Root 1 0 R >>\nstartxref\n${pdf.length}\n%%EOF\n`;
+}
+
+test('long TXT, JSON, and PDF attachments keep text past the old document cutoff', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'router-full-documents-'));
+  try {
+    const documents = [
+      inlineDocument('text/plain', '測'.repeat(60_000) + 'TAIL_TXT'),
+      inlineDocument('application/json', JSON.stringify({ value: 'x'.repeat(60_000) + 'TAIL_JSON' })),
+      inlineDocument('application/pdf', syntheticPdf('x'.repeat(60_000) + 'TAIL_PDF'))
+    ];
+    const config = { ...attachmentConfig(tmpDir), ...usageConfig };
+    const model = { cliModel: 'test-model', inputCharLimit: 200_000, inputTokenLimit: 200_000 };
+    const normalized = await normalizeGeminiRequest({ contents: [{ parts: documents }] }, config, model);
+    assert.ok(assertPromptWithinModelLimits(normalized, model, config).inputChars >= 180_000);
+    for (const tail of ['TAIL_TXT', 'TAIL_JSON', 'TAIL_PDF']) assert.ok(normalized.prompt.includes(tail), `missing ${tail}`);
+    assert.equal((normalized.prompt.match(/truncated="false"/g) || []).length, 3);
+    assert.doesNotMatch(normalized.prompt, /truncated="true"/);
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
+  }
+});
+
+test('combined history, system text, and full documents honor both exact limits', async () => {
+  const tmpDir = await mkdtemp(path.join(os.tmpdir(), 'router-full-document-limits-'));
+  try {
+    const body = {
+      systemInstruction: { parts: [{ text: 'System instruction' }] },
+      contents: [
+        { role: 'model', parts: [{ text: 'Prior reply' }] },
+        { role: 'user', parts: [inlineDocument('text/plain', '測'.repeat(60_000)), { text: 'Read it' }] }
+      ]
+    };
+    const config = { ...attachmentConfig(tmpDir), ...usageConfig };
+    const normalized = await normalizeGeminiRequest(body, config, {});
+    const estimate = assertPromptWithinModelLimits(normalized, {}, config);
+    await rm(normalized.runDir, { recursive: true, force: true });
+    const exact = { inputCharLimit: estimate.inputChars, inputTokenLimit: estimate.estimatedInputTokens };
+    const accepted = await normalizeGeminiRequest(body, config, exact);
+    await rm(accepted.runDir, { recursive: true, force: true });
+
+    for (const limit of ['inputCharLimit', 'inputTokenLimit']) {
+      await assert.rejects(normalizeGeminiRequest(body, config, { ...exact, [limit]: exact[limit] - 1 }),
+        (error) => error.statusCode === 413 && error.details.reason === 'context_length_exceeded' &&
+          error.message.includes('split/remove attachments'));
+      assert.deepEqual(await readdir(tmpDir), []);
+    }
+  } finally {
+    await rm(tmpDir, { recursive: true, force: true });
   }
 });
 
