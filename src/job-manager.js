@@ -385,7 +385,8 @@ export class JobManager {
       }
       const requestBody = JSON.parse(claimed.bodyJson);
       normalized = await normalizeGeminiRequest(requestBody, this.config, modelEntry, { signal: job.controller.signal });
-      job.webSearchEnabled = job.lane === 'summary' ? false : claimed.webSearchEnabled !== false;
+      const isManualMemory = job.action === 'condense_memory' || job.action === 'increment_memory';
+      job.webSearchEnabled = !isManualMemory && job.lane !== 'summary' && claimed.webSearchEnabled !== false;
       normalized.webSearchEnabled = job.webSearchEnabled;
       assertPromptWithinModelLimits(normalized, modelEntry, this.config);
       if (job.controller.signal.aborted) {
@@ -404,14 +405,17 @@ export class JobManager {
       }, this.config.backgroundJobs.heartbeatMs);
       heartbeatTimer.unref();
 
-      const outputCap = ['condense_memory', 'increment_memory'].includes(job.action)
+      const outputCap = isManualMemory
         ? (this.config.backgroundJobs.maxMemoryOutputTokens || 131_072)
         : this.config.backgroundJobs.maxOutputTokens;
       const claimedMax = Number.isInteger(claimed.maxOutputTokens) && claimed.maxOutputTokens > 0
         ? claimed.maxOutputTokens
         : outputCap;
       const maxOutputTokens = Math.min(outputCap, claimedMax);
-      const result = await streamCli(normalized, modelEntry, this.config, (text) => {
+      const runConfig = isManualMemory
+        ? { ...this.config, runTimeoutMs: this.config.memoryRunTimeoutMs ?? this.config.runTimeoutMs }
+        : this.config;
+      const result = await streamCli(normalized, modelEntry, runConfig, (text) => {
         if (!text || job.controller.signal.aborted) return;
         const fitted = fitWithinTokenLimit(job.output, text, maxOutputTokens);
         if (fitted.text) {

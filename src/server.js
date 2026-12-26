@@ -118,8 +118,8 @@ async function handleGenerate({
     limiter.enter();
     limiterEntered = true;
     normalized = await normalizeGeminiRequest(parseJson(rawBody), config, modelEntry);
-    // Local batch clients should not inherit Mirastral's globally enabled live search.
-    if (jwtPayload.localApi && normalized.webSearchEnabled === undefined) {
+    // Memory actions use only supplied material. Local batch clients opt in to search.
+    if (callbackContext || (jwtPayload.localApi && normalized.webSearchEnabled === undefined)) {
       normalized.webSearchEnabled = false;
     }
     assertPromptWithinModelLimits(normalized, modelEntry, config);

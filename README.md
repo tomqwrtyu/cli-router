@@ -326,6 +326,10 @@ The public Supabase `cli-router` function is a read-only model catalog. It does
 not proxy generation calls. Generation must pass through the authenticated,
 metered prepare-and-launch flow in `gemini-api`.
 
+Manual condensation and core-memory updates run without live search and use the
+separate `MEMORY_RUN_TIMEOUT_MS` provider deadline (15 minutes by default).
+Interactive chat keeps its own `RUN_TIMEOUT_MS` deadline.
+
 ## Attachments
 
 `file_data.file_uri` is treated as a Supabase Storage signed URL. Configure allowed hosts with:

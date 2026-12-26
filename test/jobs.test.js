@@ -459,19 +459,20 @@ for (const [action, claimedMax, expected] of [
   ['chat', 131_072, 'max_tokens'],
   ['increment_memory', 100, 'max_tokens']
 ]) {
-test(`output budgets isolate ${action} claimed=${claimedMax}`, async () => {
+test(`memory policy isolates output, timeout and search for ${action} claimed=${claimedMax}`, async () => {
   const runRoot = await mkdtemp(path.join(os.tmpdir(), 'cli-router-memory-budget-'));
   const fakeCodex = path.join(runRoot, 'fake-codex');
   const output = 'memory-data '.repeat(6_000);
-  await writeFile(fakeCodex, '#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>process.stdout.write(' +
-    JSON.stringify(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: output } }) + '\n') + '));\n');
+  const isManualMemory = action !== 'chat';
+  await writeFile(fakeCodex, '#!/usr/bin/env node\nprocess.stdin.resume();process.stdin.on("end",()=>setTimeout(()=>process.stdout.write(' +
+    JSON.stringify(JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', text: output } }) + '\n') + `),${isManualMemory ? 200 : 0}));\n`);
   await chmod(fakeCodex, 0o700);
   let finish;
   const terminal = new Promise(resolve => { finish = resolve; });
   const manager = new JobManager({
     config: {
       providers: { codex: true }, providerBinaries: { codex: fakeCodex },
-      runTimeoutMs: 5_000, tmpDir: runRoot,
+      runTimeoutMs: isManualMemory ? 100 : 5_000, memoryRunTimeoutMs: 5_000, codexLiveSearch: true, tmpDir: runRoot,
       backgroundJobs: {
         projectId: 'project-one', maxOutputTokens: 16_384, maxMemoryOutputTokens: 131_072,
         maxActivePerUser: 1, launchesPerMinute: 6, cancelCooldownMs: 3_000,
@@ -483,7 +484,7 @@ test(`output budgets isolate ${action} claimed=${claimedMax}`, async () => {
       inputTokenLimit: 10_000, autoCompactTokenLimit: 80_000 } },
     streamTokens: { issue: async () => 'token' },
     claimClient: { claim: async () => ({ requestId, userId, action, model: 'gpt-test',
-      bodyJson, maxOutputTokens: claimedMax, webSearchEnabled: false }) },
+      bodyJson, maxOutputTokens: claimedMax, webSearchEnabled: true }) },
     callbackClient: { deliver: async event => {
       if (event.event === 'router.generation.terminal') finish(event);
       return { delivered: true };
@@ -497,6 +498,7 @@ test(`output budgets isolate ${action} claimed=${claimedMax}`, async () => {
     });
     const event = await terminal;
     assert.equal(event.status, expected);
+    assert.equal(event.webSearchEnabled, !isManualMemory);
     if (expected === 'completed') assert.equal(event.output, output);
     else assert.ok(Buffer.byteLength(event.output) <= 2 * Math.min(claimedMax, action === 'chat' ? 16_384 : 131_072));
   } finally {
